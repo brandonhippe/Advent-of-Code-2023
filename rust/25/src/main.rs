@@ -50,13 +50,34 @@ fn part1(contents: String) -> i64 {
     let laplacian = degree - adj;
     pyo3::prepare_freethreaded_python();
 
+    Python::with_gil(|py| {
+        match PyModule::import(py, "math") {
+            Ok(math) => {
+                println!("Successfully imported math");
+                println!("math.pi = {:?}", math.getattr("pi")?);
+            }
+            Err(err) => {
+                err.print(py);
+                panic!("Failed to import math");
+            }
+        }
+
+        Ok::<(), PyErr>(())
+    })
+    .unwrap();
+
     let fiedler_vector: Vec<f64> = Python::with_gil(|py| {
-        let np_lin_alg = PyModule::import(py, "numpy.linalg")?;
+        // Initialize the datetime C API before NumPy attempts to use it.
+        PyModule::import(py, "datetime")?;
+
+        let np = PyModule::import(py, "numpy")?;
+        let np_lin_alg = np.getattr("linalg")?;
+
         let laplacian_py = laplacian.into_pyarray(py).to_object(py);
-        let vh = np_lin_alg
-            .getattr("svd")?
-            .call1((laplacian_py,))?
-            .getattr("Vh")?;
+
+        let svd_result = np_lin_alg.getattr("svd")?.call1((laplacian_py,))?;
+        let vh = svd_result.get_item(2)?;
+
         let fiedler_vector = vh.get_item(-2)?.to_object(py);
         fiedler_vector.extract::<Vec<f64>>(py)
     })
@@ -87,7 +108,7 @@ fn main() {
     let args: Vec<String> = env::args().collect();
 	let year = "2023".to_string();
 	let day = "25".to_string();
-	
+
 	let root = env::current_dir().unwrap();
 	let path_str = if args.len() > 1 {
 	    args[1].clone()
